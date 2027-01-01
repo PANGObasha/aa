@@ -10,8 +10,9 @@ from types import SimpleNamespace
 from collect import DATA, MINUTE, okx, okx_swap, save
 
 # OKX regular-tier swap fees, from memory: confirm against the account's fee page before trusting results
-MAKER_FEE = 0.0002
-TAKER_FEE = 0.0005
+REBATE = 0.5  # the user gets half of every OKX fee back
+MAKER_FEE = 0.0002 * (1 - REBATE)
+TAKER_FEE = 0.0005 * (1 - REBATE)
 SLIPPAGE = 0.0002
 REST_MINUTES = 10
 MAX_LEVERAGE = 5
