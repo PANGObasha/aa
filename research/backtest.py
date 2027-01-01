@@ -57,11 +57,56 @@ def median_order(fills):
     return median(orders.values()) if orders else None
 
 
+def trips(fills):
+    """Yield (fill, closing size, trip closed, opening size, trip opened) for fills in time order.
+
+    A trip is (coin, 1 long / -1 short, ms when it left flat); the time is 0 if it was open before these fills.
+    """
+    current = {}
+    for f in fills:
+        coin, before, change = f["coin"], float(f["startPosition"]), signed(f)
+        old = new = None
+        if abs(before) > EPS:
+            old = current.get(coin) or (coin, 1 if before > 0 else -1, 0)
+        closing = min(abs(before), abs(change)) if before * change < 0 else 0
+        opening = abs(change) - closing
+        if opening > EPS:
+            new = old if old and not closing else (coin, 1 if change > 0 else -1, f["time"])
+        else:
+            opening = 0
+        current[coin] = new or (old if closing < abs(before) - EPS else None)
+        yield f, closing, old, opening, new
+
+
+def at_market(o, px):
+    return px * (1 + o.buy * SLIPPAGE), TAKER_FEE
+
+
+# A fill rule gets an order, the minute and its (open, high, low, close), and returns (price, fee rate),
+# None to keep waiting, or False to give up. o.last marks the forced close at the end of the window.
+def taker(o, t, bar):
+    if o.last:
+        return at_market(o, bar[3])
+    return at_market(o, bar[0]) if t > o.time else None
+
+
+def maker(o, t, bar):
+    if o.last:
+        return at_market(o, bar[3])
+    if t > o.time + REST_MINUTES * MINUTE:
+        return False if o.entry else at_market(o, bar[0])
+    if t > o.time and (bar[2] < o.px if o.buy == 1 else bar[1] > o.px):
+        return o.px, MAKER_FEE
+    return None
+
+
 def run(fills, candles, mode, base_usd=10, capital=500, instruments=None, funding=None):
     """candles: {coin: table(rows)}, instruments: {coin: {lot (in coins), min_lots}}, funding: {coin: [(ms, rate)]}.
 
-    Long and short are separate legs (OKX hedge mode), so an exit can never open a position.
+    mode is "taker", "maker" or a fill rule. Every trip has its own position (long and short can coexist, as in
+    OKX hedge mode), so an exit can never open a position.
     """
+    rule = {"taker": taker, "maker": maker}.get(mode, mode)
     start, end = bounds(candles)
     fills = sorted(fills, key=lambda f: f["time"])
     window = [f for f in fills if start <= f["time"] < end + MINUTE]
@@ -69,113 +114,109 @@ def run(fills, candles, mode, base_usd=10, capital=500, instruments=None, fundin
     scale = base_usd / (median_order([f for f in fills if f["time"] < start]) or median_order(fills))
 
     by_minute = defaultdict(list)
-    for f in window:
-        if f["coin"] in candles:
-            by_minute[f["time"] // MINUTE * MINUTE].append(f)
+    for part in trips(f for f in window if f["coin"] in candles):
+        by_minute[part[0]["time"] // MINUTE * MINUTE].append(part)
     rates = defaultdict(list)
     for coin, rows in (funding or {}).items():
         for t, rate in rows:
             rates[t // MINUTE * MINUTE].append((coin, rate))
 
-    pos = Counter()  # (coin, 1 long / -1 short) -> lots held
+    pos = {}  # trip -> lots held
     resting = []  # orders waiting for a fill
-    carry = Counter()  # (order, leg) -> part of a wallet order still below one tradable size
-    owed = Counter()  # leg -> lots to exit, still below one tradable size
+    carry = Counter()  # (order, coin, side) -> part of a wallet order still below one tradable size
+    owed = Counter()  # trip -> lots to exit, still below one tradable size
     opened = {}  # opening orders: key -> did we send anything
-    by_coin = Counter()
+    by_trip = Counter()
     s = Counter()
-    equity = peak = low = float(capital)
+    equity = peak = low = cash = float(capital)
 
-    def price(coin, t, column):
-        return candles[coin][column][(t - candles[coin][0]) // MINUTE]
-
-    def trade(o, px, fee_rate):
-        """Entries add lots to the leg, exits remove them."""
-        buy = o.leg[1] if o.entry else -o.leg[1]
-        value = o.lots * instruments[o.leg[0]]["lot"] * px
-        pos[o.leg] += o.lots if o.entry else -o.lots
-        by_coin[o.leg[0]] -= buy * value + fee_rate * value
-        s["fees"] += fee_rate * value
-        s["trades"] += 1
-        s["entered"] += value if o.entry else 0
-
-    def at_market(o, px):
-        buy = o.leg[1] if o.entry else -o.leg[1]
-        trade(o, px * (1 + buy * SLIPPAGE), TAKER_FEE)
+    def bar(coin, t):
+        first, *columns = candles[coin]
+        return [c[(t - first) // MINUTE] for c in columns]
 
     def execute(o, t):
         """True when the order is finished."""
-        coin = o.leg[0]
-        if mode == "taker":
-            at_market(o, price(coin, t, 1))
-        elif t > o.time + REST_MINUTES * MINUTE:
-            if not o.entry:
-                s["exit_fallbacks"] += 1
-                at_market(o, price(coin, t, 1))
-        elif price(coin, t, 3) < o.px if (o.leg[1] == 1) == o.entry else price(coin, t, 2) > o.px:
-            trade(o, o.px, MAKER_FEE)
-        else:
+        nonlocal cash
+        filled = rule(o, t, bar(o.trip[0], t))
+        if filled is None:
             return False
+        if filled:
+            px, rate = filled
+            value = o.lots * instruments[o.trip[0]]["lot"] * px
+            pos[o.trip] = pos.get(o.trip, 0) + (o.lots if o.entry else -o.lots)
+            if not pos[o.trip]:
+                del pos[o.trip]
+            cash -= o.buy * value + rate * value
+            by_trip[o.trip] -= o.buy * value + rate * value
+            s["fees"] += rate * value
+            s["trades"] += 1
+            s["entered"] += value if o.entry else 0
+            s["exit_fallbacks"] += rule is maker and not (o.entry or o.last) and t > o.time + REST_MINUTES * MINUTE
         return True
 
-    def send(f, leg, lots, entry, t):
-        resting.append(SimpleNamespace(leg=leg, lots=lots, entry=entry, px=float(f["px"]), time=t))
-        s["sent"] += lots * instruments[leg[0]]["lot"] * float(f["px"]) if entry else 0
+    def send(f, trip, lots, entry, t):
+        o = SimpleNamespace(trip=trip, lots=lots, entry=entry, buy=trip[1] if entry else -trip[1], px=float(f["px"]),
+                            time=t, wallet_rate=float(f["fee"]) / notional(f), last=False)
+        s["sent"] += lots * instruments[trip[0]]["lot"] * o.px if entry else 0
+        if not execute(o, t):
+            resting.append(o)
 
-    def decide(f, t):
-        coin, before, change = f["coin"], float(f["startPosition"]), signed(f)
-        spec = instruments[coin]
-        closing = min(abs(before), abs(change)) if before * change < 0 else 0.0
+    def decide(part, t):
+        f, closing, old, opening, new = part
+        spec = instruments[f["coin"]]
         if closing:
-            # exit the same fraction of our leg as the wallet does of its own, whatever part of it we hold
-            leg, part = (coin, 1 if before > 0 else -1), closing / abs(before)
-            flat = part > 1 - EPS
+            # exit the same fraction of our position as the wallet does of its own, whatever part of it we hold
+            share = closing / abs(float(f["startPosition"]))
+            flat = share > 1 - EPS
             for o in resting:
-                if o.leg == leg and o.entry:
-                    o.lots = 0 if flat else int(o.lots * (1 - part) + EPS)
+                if o.trip == old and o.entry:
+                    o.lots = 0 if flat else int(o.lots * (1 - share) + EPS)
                     if o.lots < spec["min_lots"]:
                         o.lots = 0
             resting[:] = [o for o in resting if o.lots]
-            free = pos[leg] - sum(o.lots for o in resting if o.leg == leg and not o.entry)
-            owed[leg] = free if flat else owed[leg] + part * (free - owed[leg])
-            lots = int(owed[leg] + EPS)
+            free = pos.get(old, 0) - sum(o.lots for o in resting if o.trip == old and not o.entry)
+            owed[old] = free if flat else owed[old] + share * (free - owed[old])
+            lots = int(owed[old] + EPS)
             if lots and (flat or lots >= spec["min_lots"]):
-                send(f, leg, lots, False, t)
-                owed[leg] -= lots
-        opening = abs(change) - closing
-        if opening > EPS:
-            leg, key = (coin, 1 if change > 0 else -1), order_key(f)
-            opened.setdefault(key, False)
-            carry[key, leg] += opening * scale / spec["lot"]
+                owed[old] -= lots
+                send(f, old, lots, False, t)
+        if opening:
+            order = order_key(f)
+            key = order, *new[:2]
+            opened.setdefault(order, False)
+            carry[key] += opening * scale / spec["lot"]
             s["wanted"] += opening * scale * float(f["px"])
-            lots = int(carry[key, leg] + EPS)
+            lots = int(carry[key] + EPS)
             if lots >= spec["min_lots"]:
-                send(f, leg, lots, True, t)
-                carry[key, leg] -= lots
-                opened[key] = True
+                carry[key] -= lots
+                opened[order] = True
+                send(f, new, lots, True, t)
 
     for t in range(start, end + MINUTE, MINUTE):
         for coin, rate in rates.get(t, ()):
-            for side in (1, -1):
-                if pos[coin, side]:
-                    paid = side * rate * pos[coin, side] * instruments[coin]["lot"] * price(coin, t, 1)
-                    by_coin[coin] -= paid
+            for trip, lots in pos.items():
+                if trip[0] == coin:
+                    paid = trip[1] * rate * lots * instruments[coin]["lot"] * bar(coin, t)[0]
+                    cash -= paid
+                    by_trip[trip] -= paid
                     s["funding"] -= paid
         resting[:] = [o for o in resting if not execute(o, t)]
-        for f in by_minute.get(t, ()):
-            decide(f, t)
+        for part in by_minute.get(t, ()):
+            decide(part, t)
         if t == end:
-            for leg, lots in list(pos.items()):
-                if lots:
-                    s["closed_at_end"] += 1
-                    at_market(SimpleNamespace(leg=leg, lots=lots, entry=False), price(leg[0], t, 4))
-        value = {leg: n * instruments[leg[0]]["lot"] * price(leg[0], t, 4) for leg, n in pos.items() if n}
+            for trip, lots in list(pos.items()):
+                s["closed_at_end"] += 1
+                execute(SimpleNamespace(trip=trip, lots=lots, entry=False, buy=-trip[1], last=True), t)
+        value = {trip: n * instruments[trip[0]]["lot"] * bar(trip[0], t)[3] for trip, n in pos.items()}
         gross = sum(value.values())
-        equity = capital + sum(by_coin.values()) + sum(leg[1] * v for leg, v in value.items())
+        equity = cash + sum(trip[1] * v for trip, v in value.items())
         peak, low = max(peak, equity), min(low, equity)
         s["max_dd"] = max(s["max_dd"], 1 - equity / peak)
         s["peak_gross"] = max(s["peak_gross"], gross)
 
+    by_coin = Counter()
+    for trip, pnl in by_trip.items():
+        by_coin[trip[0]] += pnl
     total = sum(map(notional, window))
     skipped = [f for f in window if f["coin"] not in candles]
     return {
@@ -188,7 +229,7 @@ def run(fills, candles, mode, base_usd=10, capital=500, instruments=None, fundin
         "entry_fill_share": s["entered"] / s["sent"] if s["sent"] else 0.0,
         "exit_fallbacks": s["exit_fallbacks"], "closed_at_end": s["closed_at_end"],
         "left_open": sum(pos.values()), "peak_gross": s["peak_gross"], "leverage": s["peak_gross"] / capital,
-        "lowest_equity": low, "by_coin": dict(by_coin),
+        "lowest_equity": low, "by_coin": dict(by_coin), "by_trip": dict(by_trip), "scale": scale,
     }
 
 
@@ -238,6 +279,9 @@ def market(coins, start):
 
 
 def main(addrs):
+    def show(mode, base, r):
+        print(mode, base, json.dumps({k: v for k, v in r.items() if k != "by_trip"}))
+
     for addr in addrs:
         def load(name):
             return json.loads((DATA / addr / f"{name}.json").read_text())
@@ -256,12 +300,12 @@ def main(addrs):
         for mode in ("taker", "maker"):
             base = 10
             r = run(fills, candles, mode, base, instruments=instruments, funding=funding)
-            print(mode, base, json.dumps(r))
+            show(mode, base, r)
             while r["leverage"] > MAX_LEVERAGE:
                 base *= MAX_LEVERAGE / r["leverage"] * 0.99
                 r = run(fills, candles, mode, base, instruments=instruments, funding=funding)
             if base != 10:
-                print(mode, f"{base:.4f} (leverage <= {MAX_LEVERAGE}x)", json.dumps(r))
+                show(mode, f"{base:.4f} (leverage <= {MAX_LEVERAGE}x)", r)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ python3 research/backtest.py 0xac142fee46f8dacbfef23e1e41d79f1f7233487e 0x3ae8ab
 
 محتاج بيانات `research/data/` (مش في git). أحجام العقود والـ funding بيتحفظوا أول مرة في `research/data/okx_market.json`.
 
+**تصحيح:** الأمر اللي فوق بقى يشمل عملات `xyz:` بعد ما شموعها نزلت، فأرقامه اتغيرت. أرقام الكريبتو في الجدول ده بتطلع دلوقتي من `research/attribution.py` (صفوف `funding` لـ taker و`missed_entries` لـ maker).
+
 ## النتايج (رأس مال 500$، أوردر أساسي 10$)
 
 | | `0xac14` | `0x3ae8` | `0xa26b` |
