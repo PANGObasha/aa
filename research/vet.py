@@ -17,6 +17,7 @@ def replay(fills):
     entry, size_now, mark, trip, opened = {}, {}, {}, {}, {}
     trips, holds = [], []
     realised = peak = drop = adds = under = 0.0
+    peak_time = drop_from = 0
     for f in in_order(fills):
         coin, px, size = f["coin"], float(f["px"]), float(f["sz"])
         move = size if f["side"] == "B" else -size
@@ -43,9 +44,12 @@ def replay(fills):
                     entry[coin], trip[coin], opened[coin] = px, 0.0, f["time"]
             size_now[coin], mark[coin] = end, px
         equity = realised + sum(size_now[c] * (mark[c] - entry[c]) for c in entry)
-        peak = max(peak, equity)
-        drop = max(drop, peak - equity)
-    return {"trips": trips, "holds": holds, "drop": drop, "underwater_adds": under / adds if adds else 0.0}
+        if equity >= peak:
+            peak, peak_time = equity, f["time"]
+        if peak - equity > drop:
+            drop, drop_from = peak - equity, peak_time
+    return {"trips": trips, "holds": holds, "drop": drop, "drop_from": drop_from,
+            "underwater_adds": under / adds if adds else 0.0}
 
 
 def crypto(fills):
@@ -61,6 +65,11 @@ def okx_share(fills, swaps):
     return notional([f for f in fills if okx_swap(f["coin"]) in swaps]) / (notional(fills) or 1)
 
 
+def value_at(history, ms):
+    """Account value at the sample nearest to ms: a drop must be judged by the account size of its own time."""
+    return float(min(history, key=lambda h: abs(h[0] - ms))[1])
+
+
 def vet(row, swaps):
     addr = row["address"]
 
@@ -73,7 +82,8 @@ def vet(row, swaps):
     crypto_share = notional(recent) / (notional(everything) or 1)
     share = okx_share(recent, swaps)
     dexes = {f["coin"].split(":")[0] for f in everything if ":" in f["coin"]} | {""}
-    equity = median(float(v) for _, v in dict(ask("portfolio"))["month"]["accountValueHistory"])
+    portfolio = dict(ask("portfolio"))
+    equity = median(float(v) for _, v in portfolio["month"]["accountValueHistory"])
     open_pnl = sum(float(p["position"]["unrealizedPnl"]) for d in dexes
                    for p in ask("clearinghouseState", dex=d)["assetPositions"]) / equity
     v = {"address": addr, "monthly": row["monthly"], "recent_monthly": row["recent_monthly"],
@@ -102,7 +112,7 @@ def vet(row, swaps):
           "maker": sum(not f["crossed"] for f in fills) / len(fills), "net": sum(trips),
           "net_monthly": sum(trips) / equity / max(days / 30.44, 1),
           "net_without_top10": sum(trips[:-10]), "underwater_adds": r["underwater_adds"],
-          "drop_share": r["drop"] / equity}
+          "drop_share": r["drop"] / max(value_at(portfolio["allTime"]["accountValueHistory"], r["drop_from"]), 1)}
     return {**v, "reasons": [name for name, bad in {
         "too few trips": len(trips) < 100,
         "profit is 10 lucky trips": v["net_without_top10"] <= 0,

@@ -1,4 +1,4 @@
-from vet import crypto, replay
+from vet import crypto, replay, value_at
 
 
 def f(t, side, sz, px, start, pnl=0, coin="BTC"):
@@ -9,7 +9,8 @@ def f(t, side, sz, px, start, pnl=0, coin="BTC"):
 # long 1 @100, add 1 @90 while losing, close both @100: one trip, +10, all adds underwater
 r = replay([f(1, "B", 1, 100, 0), f(2, "B", 1, 90, 1), f(3, "A", 2, 100, 2, 10)])
 assert r["trips"] == [10] and r["underwater_adds"] == 1.0
-assert r["drop"] == 10  # the unrealised loss at the second fill counts
+assert r["drop"] == 10 and r["drop_from"] == 1  # the unrealised loss at the second fill counts
+assert value_at([[0, "5"], [10, "7"]], 8) == 7
 
 # adding to a winner is not averaging down
 r = replay([f(1, "B", 1, 100, 0), f(2, "B", 1, 110, 1), f(3, "A", 2, 120, 2, 30)])
