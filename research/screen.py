@@ -21,12 +21,13 @@ def main():
     rows = [r for r in get(LEADERBOARD)["leaderboardRows"] if active(r)]
     rows.sort(key=lambda r: float(dict(r["windowPerformances"])["allTime"]["roi"]), reverse=True)
     print(f"active wallets: {len(rows)}, checking top {min(CHECK, len(rows))} by all-time ROI", flush=True)
-    found, errors = [], 0
+    found, every, errors = [], {}, 0
     for n, row in enumerate(rows[:CHECK], 1):
         addr = row["ethAddress"]
         try:
             hist = dict(info({"type": "portfolio", "user": addr}))["allTime"]
             s = stats(hist["accountValueHistory"], hist["pnlHistory"])
+            every[addr] = s
             if passes(s):
                 fills = info({"type": "userFills", "user": addr})
                 hold = median_hold_s(fills)
@@ -44,6 +45,7 @@ def main():
             print(f"{n} checked, {len(found)} passed, {errors} errors", flush=True)
     found.sort(key=lambda r: (-r["maker"], r["max_dd"]))
     OUT.mkdir(exist_ok=True)
+    (OUT / "stats.json").write_text(json.dumps(every))  # lets thresholds change without a rescan
     (OUT / "shortlist.json").write_text(json.dumps(found, indent=1))
     print(f"done: {len(found)} passed, {errors} errors")
 

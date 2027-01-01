@@ -1,4 +1,4 @@
-from vet import replay
+from vet import crypto, replay
 
 
 def f(t, side, sz, px, start, pnl=0, coin="BTC"):
@@ -25,4 +25,5 @@ assert replay([f(1, "A", 1, 100, 1, 50)])["trips"] == []
 # a flip closes one trip and opens another
 r = replay([f(1, "B", 1, 100, 0), f(2, "A", 2, 110, 1, 10), f(3, "B", 1, 100, -1, 10)])
 assert r["trips"] == [10, 10]
+assert [x["coin"] for x in crypto([f(1, "B", 1, 1, 0, coin=c) for c in ("BTC", "xyz:NVDA", "@107", "#21")])] == ["BTC"]
 print("ok")

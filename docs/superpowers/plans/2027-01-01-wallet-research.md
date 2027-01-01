@@ -8,7 +8,7 @@
 
 ## Global Constraints
 - Read-only public APIs. No real orders, no OKX keys. Python stdlib only.
-- History ≥180 days; total PnL > 0; mean monthly return ≥5% (no ceiling); max drawdown ≤30%; no month >50% of total profit.
+- History ≥180 days; total PnL > 0; mean and last-6-month monthly return ≥4% (no ceiling); crypto only; max drawdown ≤30%; no month >50% of total profit.
 - HFT out: median holding time ≥180 s.
 - Capital $500, base order $10 notional.
 

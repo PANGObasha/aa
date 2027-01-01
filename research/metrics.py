@@ -49,8 +49,8 @@ def stats(account_history, pnl_history):
 
 
 def passes(s):
-    return bool(s and s["days"] >= 180 and s["total_pnl"] > 0 and s["monthly"] >= 0.05
-                and s["recent_monthly"] >= 0.05  # an edge that died a year ago is no use
+    return bool(s and s["days"] >= 180 and s["total_pnl"] > 0 and s["monthly"] >= 0.04
+                and s["recent_monthly"] >= 0.04  # an edge that died a year ago is no use
                 and s["max_dd"] <= 0.30 and s["top_month_share"] <= 0.5)
 
 

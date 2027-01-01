@@ -47,14 +47,16 @@ def replay(fills):
     return {"trips": trips, "holds": holds, "drop": drop, "underwater_adds": under / adds if adds else 0.0}
 
 
-def perps(fills):
-    return [f for f in fills if f["coin"][0] not in "@#" and "/" not in f["coin"]]
+def crypto(fills):
+    """Main-dex perps only: stocks and commodities trade on prefixed dexes such as xyz:NVDA."""
+    return [f for f in fills if f["coin"][0] not in "@#" and "/" not in f["coin"] and ":" not in f["coin"]]
+
+
+def notional(fills):
+    return sum(float(f["px"]) * float(f["sz"]) for f in fills)
 
 
 def okx_share(fills, swaps):
-    def notional(rows):
-        return sum(float(f["px"]) * float(f["sz"]) for f in rows)
-
     return notional([f for f in fills if okx_swap(f["coin"]) in swaps]) / (notional(fills) or 1)
 
 
@@ -65,15 +67,18 @@ def vet(row, swaps):
         return hl.info({"type": kind, "user": addr, **extra})
 
     # cheap checks first: full history costs about a minute of rate limit per wallet
-    recent = perps(ask("userFills"))
+    everything = ask("userFills")
+    recent = crypto(everything)
+    crypto_share = notional(recent) / (notional(everything) or 1)
     share = okx_share(recent, swaps)
-    dexes = {f["coin"].split(":")[0] if ":" in f["coin"] else "" for f in recent} | {""}
+    dexes = {f["coin"].split(":")[0] for f in everything if ":" in f["coin"]} | {""}
     equity = median(float(v) for _, v in dict(ask("portfolio"))["month"]["accountValueHistory"])
     open_pnl = sum(float(p["position"]["unrealizedPnl"]) for d in dexes
                    for p in ask("clearinghouseState", dex=d)["assetPositions"]) / equity
     v = {"address": addr, "monthly": row["monthly"], "recent_monthly": row["recent_monthly"],
-         "equity": equity, "okx_share": share, "open_pnl_share": open_pnl}
-    early = [name for name, bad in {"mostly not on OKX": share < 0.5, "open loss >5%": open_pnl < -0.05}.items() if bad]
+         "equity": equity, "crypto_share": crypto_share, "okx_share": share, "open_pnl_share": open_pnl}
+    early = [name for name, bad in {"not crypto": crypto_share < 0.7, "mostly not on OKX": share < 0.5, "open loss >5%": open_pnl < -0.05}.items()
+             if bad]
     if early:
         return {**v, "reasons": early}
 
@@ -82,15 +87,19 @@ def vet(row, swaps):
         fills = json.loads(saved.read_text()) + json.loads((DATA / addr / "twap_fills.json").read_text())
     else:
         fills = page(lambda s: ask("userFillsByTime", startTime=s), 0, 2000, lambda r: r["tid"])
-        fills += page(lambda s: [r["fill"] for r in ask("userTwapSliceFillsByTime", startTime=s)], 0, 2000,
-                      lambda r: r["tid"])
-    fills = perps(fills)
+        twap = page(lambda s: [r["fill"] for r in ask("userTwapSliceFillsByTime", startTime=s)], 0, 2000,
+                    lambda r: r["tid"])
+        save(DATA / addr / "twap_fills.json", twap)
+        save(saved, fills)
+        fills += twap
+    fills = crypto(fills)
     r = replay(fills)
     trips = sorted(r["trips"])
     days = (max(f["time"] for f in fills) - min(f["time"] for f in fills)) / 86_400_000
     v |= {"fill_days": days, "trips": len(trips), "trips_per_day": len(trips) / max(days, 1),
           "hold_min": median(r["holds"]) / 60 if trips else 0, "win": sum(t > 0 for t in trips) / max(len(trips), 1),
           "maker": sum(not f["crossed"] for f in fills) / len(fills), "net": sum(trips),
+          "net_monthly": sum(trips) / equity / max(days / 30.44, 1),
           "net_without_top10": sum(trips[:-10]), "underwater_adds": r["underwater_adds"],
           "drop_share": r["drop"] / equity}
     return {**v, "reasons": [name for name, bad in {
