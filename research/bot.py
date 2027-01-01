@@ -20,6 +20,7 @@ BAR = 900_000
 #        k_in  k_out  slope (bps per bar)  size weight
 RULES = {"BTC": (1.28, 0.40, -8.5, 1.0), "ETH": (1.01, 0.50, -8.05, 0.8), "SOL": (1.01, 0.50, -7.1, 0.9)}
 SLOPE_BARS, ATR_BARS = 23, 12
+CRASH_BARS, CRASH_SLOPE = 12, -17.9  # second trigger, claims/024
 
 
 def atr(high, low, close):
@@ -32,16 +33,22 @@ def atr(high, low, close):
     return out
 
 
-def slope(close):
-    """Least-squares slope of the last SLOPE_BARS closes in bps of the current close per bar."""
-    x = np.arange(SLOPE_BARS) - (SLOPE_BARS - 1) / 2
+def slope(close, n=SLOPE_BARS):
+    """Least-squares slope of the last n closes in bps of the current close per bar."""
+    x = np.arange(n) - (n - 1) / 2
     out = np.zeros(len(close))
-    windows = np.lib.stride_tricks.sliding_window_view(close, SLOPE_BARS)
-    out[SLOPE_BARS - 1:] = windows @ x / (x @ x) / close[SLOPE_BARS - 1:] * 1e4
+    out[n - 1:] = np.lib.stride_tricks.sliding_window_view(close, n) @ x / (x @ x) / close[n - 1:] * 1e4
     return out
 
 
-def simulate(bars, filtered=True, per_coin=2, total=3, batch=0.0, through=0.0, fee=MAKER_FEE):
+def crashed(close):
+    """True while the steepest short slope of the last CRASH_BARS bars is a fast drop."""
+    steep = slope(close, CRASH_BARS)
+    padded = np.concatenate([np.zeros(CRASH_BARS - 1), steep])
+    return np.lib.stride_tricks.sliding_window_view(padded, CRASH_BARS).min(1) <= CRASH_SLOPE
+
+
+def simulate(bars, filtered=True, crash=False, per_coin=2, total=3, batch=0.0, through=0.0, fee=MAKER_FEE):
     """bars: coin -> array [ms, open, high, low, close] on one shared time grid.
 
     batch: BTC batch as a share of equity. through: how far past a limit price must trade to fill it.
@@ -52,7 +59,7 @@ def simulate(bars, filtered=True, per_coin=2, total=3, batch=0.0, through=0.0, f
         k_in, k_out, steep, weight = RULES[coin]
         _, o, h, l, c = b.T
         a = atr(h, l, c)
-        armed = (np.diff(c, prepend=c[0]) < 0) & ((slope(c) <= steep) if filtered else True)
+        armed = (np.diff(c, prepend=c[0]) < 0) & ((slope(c) <= steep) | (crash & crashed(c)) if filtered else True)
         plan[coin] = o, h, l, c, c - k_in * a, c + k_out * a, armed, weight
     times = next(iter(bars.values()))[:, 0]
     lots, trades, cash = {c: [] for c in bars}, [], 1.0
@@ -136,7 +143,8 @@ if __name__ == "__main__":
     else:
         HOLDOUT = 1_790_812_800_000  # 2026-10-01: left to Team B
         bars = {c: b[b[:, 0] < HOLDOUT] for c, b in load().items()}
-        for name, kw in {"rule": {}, "rule, 2 bps through": {"through": 2e-4}, "no filter": {"filtered": False}}.items():
+        for name, kw in {"rule": {}, "rule, 2 bps through": {"through": 2e-4}, "rule + crash trigger, 2 bps through": {"through": 2e-4, "crash": True},
+                         "no filter": {"filtered": False}}.items():
             trades, curve, lows = simulate(bars, batch=0.5, **kw)
             print(f"{name}: {describe(trades)} equity x{curve[-1]:.2f} max drawdown {drawdown(curve, lows):.0%}")
             for y in range(2021, 2027):

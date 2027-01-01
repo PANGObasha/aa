@@ -1,6 +1,6 @@
 import numpy as np
 
-from bot import BAR, simulate, slope
+from bot import BAR, CRASH_BARS, crashed, simulate, slope
 
 assert abs(slope(np.linspace(100, 50, 60))[-1] / (-50 / 59 / 50 * 1e4) - 1) < 1e-9
 
@@ -32,4 +32,9 @@ eth[152, 2] = close[152] + 3  # so that an ETH buy would show up as a closed tra
 both = {"BTC": bars, "ETH": eth}
 assert "ETH" in [t[2] for t in simulate(both, batch=1.0, total=2)[0]]
 assert "ETH" not in [t[2] for t in simulate(both, batch=1.0, total=1)[0]]
+# a fast drop arms the second trigger from then on for a limited time, never before it
+drop = np.full(100, 100.0)
+drop[50:] = 94
+hit = np.flatnonzero(crashed(drop))
+assert hit[0] >= 50 and hit[-1] < 50 + 2 * CRASH_BARS
 print("ok")
