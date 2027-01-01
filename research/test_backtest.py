@@ -1,4 +1,4 @@
-from backtest import MAKER_FEE, SLIPPAGE, TAKER_FEE, run, table
+from backtest import MAKER_FEE, SLIPPAGE, TAKER_FEE, in_order, run, table
 
 MIN = 60_000
 SPEC = {"lot": 0.01, "min_lots": 1}
@@ -85,4 +85,8 @@ near(go([fill(1, "A", 1, 0)], {"X": bars()}, "taker", funding=funding)["funding"
 # drawdown is measured on every minute's close, against capital
 r = go(hold, {"X": bars((4, 50, 50, 50, 50))}, "taker")
 assert 0.01 < r["max_dd"] < 0.0101
+# one order filled in three parts within a millisecond arrives shuffled
+parts = [{"coin": "X", "time": t, "startPosition": str(p), "side": side, "sz": "1"}
+         for t, p, side in ((1, 0, "B"), (1, 1, "B"), (1, 2, "B"), (2, 3, "A"), (2, 2, "A"), (2, 1, "A"))]
+assert in_order([parts[i] for i in (4, 2, 0, 3, 1, 5)]) == parts
 print("ok")

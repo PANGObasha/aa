@@ -58,6 +58,25 @@ def median_order(fills):
     return median(orders.values()) if orders else None
 
 
+def in_order(fills):
+    """Time order. Fills in the same millisecond have random ids, so chain them by position: each starts where the last ended."""
+    groups = defaultdict(list)
+    for f in fills:
+        groups[f["time"], f["coin"]].append(f)
+    out, position = [], {}
+    for (_, coin), rest in sorted(groups.items(), key=lambda g: g[0]):
+        if coin not in position:  # first sight of the coin: start from the fill no other fill leads to
+            ends = [float(f["startPosition"]) + signed(f) for f in rest]
+            first = [f for f in rest if all(abs(float(f["startPosition"]) - e) > EPS for e in ends)]
+            position[coin] = float((first or rest)[0]["startPosition"])
+        while rest:
+            f = min(rest, key=lambda f: abs(float(f["startPosition"]) - position[coin]))
+            rest.remove(f)
+            position[coin] = float(f["startPosition"]) + signed(f)
+            out.append(f)
+    return out
+
+
 def trips(fills):
     """Yield (fill, closing size, trip closed, opening size, trip opened) for fills in time order.
 
@@ -109,7 +128,7 @@ def run(fills, candles, mode, base_usd=10, capital=500, instruments=None, fundin
     """
     rule = {"taker": taker, "maker": maker}.get(mode, mode)
     start, end = bounds(candles)
-    fills = sorted(fills, key=lambda f: f["time"])
+    fills = in_order(fills)
     window = [f for f in fills if start <= f["time"] < end + MINUTE]
     # sizing may only use orders known before the window; without any, it falls back to all orders (look-ahead)
     scale = base_usd / (median_order([f for f in fills if f["time"] < start]) or median_order(fills))
@@ -238,7 +257,7 @@ def wallet_pnl(fills, paid, candles):
     """The wallet's own mark-to-market PnL on the replayed coins and window, including positions it already held."""
     start, end = bounds(candles)
     total, held, final = 0.0, {}, {}
-    for f in sorted(fills, key=lambda f: f["time"]):
+    for f in in_order(fills):
         coin, before = f["coin"], float(f["startPosition"])
         if coin not in candles or f["time"] >= end + MINUTE:
             continue

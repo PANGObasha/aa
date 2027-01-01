@@ -10,7 +10,7 @@ from statistics import median
 
 import numpy as np
 
-from backtest import EPS, net_profit, notional, trips
+from backtest import EPS, in_order, net_profit, notional, trips
 from collect import DATA, MINUTE
 from vet import crypto
 
@@ -19,8 +19,7 @@ WARMUP = 2 * 1440  # minutes of history a state needs
 
 
 def load(addr):
-    return sorted((f for n in ("fills", "twap_fills") for f in crypto(json.loads((DATA / addr / f"{n}.json").read_text()))),
-                  key=lambda f: (f["time"], f["tid"]))
+    return in_order([f for n in ("fills", "twap_fills") for f in crypto(json.loads((DATA / addr / f"{n}.json").read_text()))])
 
 
 def journal(fills):

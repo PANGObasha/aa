@@ -7,6 +7,7 @@ from collections import defaultdict
 from statistics import median
 
 from backtest import (
+    in_order,
     MAKER_FEE,
     MINUTE,
     TAKER_FEE,
@@ -62,7 +63,7 @@ def hourly(fills, rows, candles):
     """The wallet's funding as OKX-style rates. Old rows sum up to 24 hours starting at their timestamp."""
     start, end = bounds(candles)
     times, sizes = defaultdict(list), defaultdict(list)
-    for f in sorted(fills, key=lambda f: f["time"]):
+    for f in in_order(fills):
         times[f["coin"]].append(f["time"])
         sizes[f["coin"]].append(float(f["startPosition"]) + signed(f))
 
@@ -124,7 +125,7 @@ def walk(fills, rows, candles, instruments, funding):
 def trip_facts(fills, candles):
     """What the wallet did on each trip: holding minutes, share opened with maker orders, notional, PnL before funding."""
     start, end = bounds(candles)
-    inside = [f for f in sorted(fills, key=lambda f: f["time"])
+    inside = [f for f in in_order(fills)
               if f["coin"] in candles and start <= f["time"] < end + MINUTE]
     facts = defaultdict(lambda: {"closed": end, "opened": 0.0, "maker": 0.0, "adds": set(), "pnl": 0.0, "size": 0.0})
     for f, closing, old, opening, new in trips(inside):

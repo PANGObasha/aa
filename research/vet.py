@@ -4,6 +4,7 @@ import urllib.request
 from statistics import median
 
 import hl
+from backtest import in_order
 from collect import DATA, okx, okx_swap, page, save
 
 
@@ -16,7 +17,7 @@ def replay(fills):
     entry, size_now, mark, trip, opened = {}, {}, {}, {}, {}
     trips, holds = [], []
     realised = peak = drop = adds = under = 0.0
-    for f in sorted(fills, key=lambda f: (f["time"], f["tid"])):
+    for f in in_order(fills):
         coin, px, size = f["coin"], float(f["px"]), float(f["sz"])
         move = size if f["side"] == "B" else -size
         start = float(f["startPosition"])
