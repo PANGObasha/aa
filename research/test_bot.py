@@ -28,6 +28,7 @@ assert np.array_equal(simulate({"BTC": later}, batch=1.0)[1][:160], curve[:160])
 # BTC sells and ETH dips in bar 151: with one slot in total ETH must not use the slot BTC frees in that bar
 eth = np.column_stack([bars[:, 0], close + 0.12, close + 0.15, close - 0.05, close])
 eth[151, 3] = close[151] - 3
+eth[152, 2] = close[152] + 3  # so that an ETH buy would show up as a closed trade
 both = {"BTC": bars, "ETH": eth}
 assert "ETH" in [t[2] for t in simulate(both, batch=1.0, total=2)[0]]
 assert "ETH" not in [t[2] for t in simulate(both, batch=1.0, total=1)[0]]
