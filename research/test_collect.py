@@ -21,3 +21,12 @@ assert same_asset([{"time": 61000, "px": "100.5"}], row)
 assert not same_asset([{"time": 61000, "px": "150"}], row)
 assert not same_asset([{"time": 999000, "px": "100"}], row)
 print("ok")
+
+# concurrent callers queue behind each other instead of sharing one slot
+import os
+import tempfile
+from hl import reserve
+
+slot = os.path.join(tempfile.mkdtemp(), "slot")
+assert reserve(5, slot) == 0 and 4.9 < reserve(1, slot) <= 5 and 5.9 < reserve(1, slot) <= 6
+print("ok")
