@@ -17,6 +17,11 @@ s = stats(hist(av), hist(pnl))
 assert s["days"] == 240 and abs(s["monthly"] - 0.1015) < 0.003 and s["max_dd"] == 0
 assert passes(s)
 
+# great old months then 8 flat ones: the lifetime average looks fine, recent does not
+old = stats(hist([1000, 1300, 1700, 2200, 2900, 3800] + [3800] * 8),
+            hist([0, 300, 700, 1200, 1900, 2800] + [2800] * 8))
+assert old["monthly"] > 0.05 and old["recent_monthly"] == 0 and not passes(old)
+
 # a deposit (account value jumps, pnl flat) is not a return
 assert stats(hist([1000, 100_000]), hist([0, 0]))["monthly"] == 0
 
