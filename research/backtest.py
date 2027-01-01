@@ -306,7 +306,8 @@ def main(addrs):
         def load(name):
             return json.loads((DATA / addr / f"{name}.json").read_text())
 
-        fills = load("fills") + load("twap_fills")
+        # crypto only: stocks and commodities trade on prefixed dexes such as xyz:NVDA
+        fills = [f for f in load("fills") + load("twap_fills") if ":" not in f["coin"]]
         candles = {p.stem: table(json.loads(p.read_text())) for p in sorted((DATA / "okx").glob("*.json"))
                    if any(f["coin"] == p.stem for f in fills)}
         start, end = bounds(candles)
