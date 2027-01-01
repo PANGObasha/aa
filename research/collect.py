@@ -67,6 +67,14 @@ def candles(coin, start, end):
     return [r for r in reversed(rows) if int(r[0]) >= start]
 
 
+def covers(path, start, end, slack=86_400_000):
+    """Already saved, give or take a day at each end."""
+    if not path.exists():
+        return False
+    rows = json.loads(path.read_text())
+    return bool(rows) and int(rows[0][0]) <= start + slack and int(rows[-1][0]) >= end - slack
+
+
 def wallet(addr):
     def ask(kind, **extra):
         return hl.info({"type": kind, "user": addr, **extra})
@@ -112,6 +120,8 @@ def main(addrs):
     start = max(min(f["time"] for f in fills) // MINUTE * MINUTE, end - MAX_WINDOW)
 
     def coin_candles(coin):
+        if covers(DATA / "okx" / f"{coin}.json", start, end):
+            return
         rows = candles(coin, start, end)
         if not same_asset([f for f in fills if f["coin"] == coin], rows):
             print(coin, "skipped: no overlap or different price on OKX", flush=True)

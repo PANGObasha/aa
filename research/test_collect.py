@@ -29,4 +29,16 @@ from hl import reserve
 
 slot = os.path.join(tempfile.mkdtemp(), "slot")
 assert reserve(5, slot) == 0 and 4.9 < reserve(1, slot) <= 5 and 5.9 < reserve(1, slot) <= 6
+import json
+import pathlib
+import tempfile
+
+from collect import covers
+
+DAY = 86_400_000
+saved = pathlib.Path(tempfile.mkdtemp()) / "X.json"
+assert not covers(saved, 0, DAY)
+saved.write_text(json.dumps([["0"], [str(10 * DAY)]]))
+assert covers(saved, 0, 10 * DAY) and covers(saved, 0, 11 * DAY)
+assert not covers(saved, 0, 12 * DAY) and not covers(saved, -2 * DAY, 10 * DAY)
 print("ok")
