@@ -61,6 +61,44 @@ def classify(j, volume):
     return "fast" if len(j) / days >= 0.5 and hold <= 8 * 60 else "slow"
 
 
+def styles(j, fills, z_long, z_short, funding_usd):
+    """Every method the numbers support; a wallet can have several. Thresholds are judgement calls, not fitted."""
+    wins, losses = [t["pnl"] for t in j if t["pnl"] > 0], [-t["pnl"] for t in j if t["pnl"] <= 0]
+    payoff = np.mean(wins) / max(np.mean(losses), 1e-9) if wins and losses else 0
+    net = sum(t["pnl"] for t in j)
+    hold = median(t["close"] - t["open"] for t in j) / MINUTE
+    adds = sum(t["adds"] for t in j)
+    under = sum(t["under"] for t in j) / max(adds, 1)
+    spans = sorted((t["open"], t["close"], t["side"]) for t in j)
+    # share of trips opened while a trip on the other side was running
+    hedged = np.mean([any(a <= o < b and s != side for a, b, s in spans[max(0, i - 50):i])
+                      for i, (o, _, side) in enumerate(spans)])
+    victims = sum(notional(f) for f in fills if "liquidation" in f and not f["crossed"])
+
+    def lean(name):  # > 0: trades with the move, < 0: against it
+        a, b = z_long.get(name, (0, 0.5, 0)), z_short.get(name, (0, 0.5, 0))
+        return (a[0] * a[2] ** 0.5 - b[0] * b[2] ** 0.5) / max(a[2] + b[2], 1) ** 0.5
+
+    short, day = lean("ret_60m"), lean("ret_1440m")
+    wild = max(z_long.get("volatility_1h", (0,))[0], z_short.get("volatility_1h", (0,))[0])
+    tests = {
+        "mean reversion": short <= -4,
+        "momentum/breakout": short >= 4,
+        "trend following": day >= 4 and hold > 8 * 60,
+        "trades volatility bursts": wild >= 6,
+        "averages down": adds >= len(j) * 0.5 and under > 0.6,
+        "pyramids winners": adds >= len(j) * 0.5 and under < 0.4,
+        "scaling in, many clips": adds >= len(j) * 10,
+        "catches liquidations": victims > 0.03 * sum(map(notional, fills)),
+        "many small losses, few big wins": len(wins) / len(j) < 0.45 and payoff > 1.5,
+        "many small wins, rare big losses": len(wins) / len(j) > 0.65 and payoff < 1,
+        "long/short hedged": hedged > 0.4,
+        "earns funding": funding_usd > 0.2 * abs(net),
+        "scalping": hold < 60, "intraday": 60 <= hold < 1440, "swing": hold >= 1440,
+    }
+    return [k for k, v in tests.items() if v]
+
+
 def rsi(close, n=14):
     """Wilder RSI."""
     move = np.diff(close, prepend=close[0])
@@ -155,6 +193,12 @@ def main(addrs):
                   f"win={np.mean([t['pnl'] > 0 for t in j]):.0%} adds/trip={adds / len(j):.1f} "
                   f"underwater={sum(t['under'] for t in j) / max(adds, 1):.0%} maker_entry={np.mean([t['maker_entry'] for t in j]):.0%} "
                   f"net={sum(t['pnl'] for t in j):,.0f}")
+            m = markets({t["coin"] for t in j})
+            z = [signals([(t["coin"], t["open"]) for t in j if t["side"] == side], m) for side in (1, -1)]
+            since = j[0]["open"]
+            funding = sum(float(x["delta"]["usdc"]) for x in json.loads((d / "funding.json").read_text())
+                          if x["time"] >= since and ":" not in x["delta"]["coin"])
+            print("   ", ", ".join(styles(j, fills, *z, funding)), f"(funding {funding:,.0f})", flush=True)
         return
     js = {a: journal(load(a)) for a in addrs}
     m = markets({t["coin"] for j in js.values() for t in j})

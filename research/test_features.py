@@ -1,6 +1,6 @@
 import numpy as np
 
-from features import Market, classify, journal, rsi, signals
+from features import Market, classify, journal, rsi, signals, styles
 
 M = 60_000
 
@@ -46,4 +46,12 @@ assert classify([trip(i, 0, 20) for i in range(200)], 1e6) == "fast"
 assert classify([trip(i, 1, 20) for i in range(200)], 1e6) == "dca"
 assert classify([trip(i * 8, 0, 3000) for i in range(40)], 1e6) == "slow"
 assert classify([{**trip(i, 0, 1), "open": i * day // 50, "close": i * day // 50 + M} for i in range(5000)], 1e9) == "arb/mm"
+
+base = [{**trip(i, 1, 20), "side": 1, "pnl": 1 if i % 5 else -2} for i in range(100)]
+got = styles(base, [], {"ret_60m": (-9, 0.1, 100)}, {}, 0)
+assert {"mean reversion", "averages down", "scalping", "many small wins, rare big losses"} <= set(got)
+assert "momentum/breakout" not in got
+# selling short after a rise is also mean reversion; buying after a rise is momentum
+assert "mean reversion" in styles(base, [], {}, {"ret_60m": (9, 0.9, 100)}, 0)
+assert "momentum/breakout" in styles(base, [], {"ret_60m": (9, 0.9, 100)}, {}, 0)
 print("ok")
