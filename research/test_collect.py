@@ -1,4 +1,4 @@
-from collect import page
+from collect import okx_swap, page, same_asset
 
 ROWS = [{"tid": i, "time": t} for i, t in enumerate([1, 2, 2, 3, 4, 4, 5])]
 
@@ -14,4 +14,10 @@ try:
     raise SystemExit("expected RuntimeError")
 except RuntimeError:
     pass
+
+assert okx_swap("xyz:NVDA") == okx_swap("NVDA") == "NVDA-USDT-SWAP"
+row = [["60000", "0", "0", "0", "100"]]
+assert same_asset([{"time": 61000, "px": "100.5"}], row)
+assert not same_asset([{"time": 61000, "px": "150"}], row)
+assert not same_asset([{"time": 999000, "px": "100"}], row)
 print("ok")

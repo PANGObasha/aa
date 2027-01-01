@@ -6,6 +6,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from statistics import median
 
 import hl
 
@@ -42,11 +43,23 @@ def okx(path):
     return r["data"]
 
 
+def okx_swap(coin):
+    """xyz:NVDA and NVDA both map to NVDA-USDT-SWAP; same_asset() checks the prices agree."""
+    return f"{coin.split(':')[-1]}-USDT-SWAP"
+
+
+def same_asset(fills, rows):
+    """Same ticker is not proof: the wallet's prices must sit within 1% of OKX at the same minute."""
+    close = {int(r[0]): float(r[4]) for r in rows}
+    gaps = [abs(float(f["px"]) / close[m] - 1) for f in fills if (m := f["time"] // MINUTE * MINUTE) in close]
+    return bool(gaps) and median(gaps) < 0.01
+
+
 def candles(coin, start, end):
     rows, after = [], end + MINUTE
     while after > start:
         time.sleep(WORKERS / 10)  # documented limit: 20 requests per 2 seconds per IP
-        batch = okx(f"/market/history-candles?instId={coin}-USDT-SWAP&bar=1m&limit=300&after={after}")
+        batch = okx(f"/market/history-candles?instId={okx_swap(coin)}&bar=1m&limit=300&after={after}")
         if not batch:
             break
         rows += batch
@@ -86,13 +99,13 @@ def main(addrs):
     urllib.request.install_opener(opener)
 
     fills = [f for a in addrs for f in wallet(a)]
-    perps = {c["name"] for c in hl.info({"type": "meta"})["universe"]}
+    perps = {c["name"] for c in hl.info({"type": "meta"})["universe"]} | {f["coin"] for f in fills if ":" in f["coin"]}
     swaps = {i["instId"] for i in okx("/public/instruments?instType=SWAP")}
     traded = {f["coin"] for f in fills}
-    main_dex = traded & perps
-    listed = {c for c in main_dex if f"{c}-USDT-SWAP" in swaps}
-    print("not main-dex perps:", sorted(traded - perps))
-    print("no OKX swap:", sorted(main_dex - listed), flush=True)
+    perp_coins = traded & perps
+    listed = {c for c in perp_coins if okx_swap(c) in swaps}
+    print("not perps:", sorted(traded - perps))
+    print("no OKX swap:", sorted(perp_coins - listed), flush=True)
     if not listed:
         return
     end = max(f["time"] for f in fills) // MINUTE * MINUTE
@@ -100,6 +113,9 @@ def main(addrs):
 
     def coin_candles(coin):
         rows = candles(coin, start, end)
+        if not same_asset([f for f in fills if f["coin"] == coin], rows):
+            print(coin, "skipped: no overlap or different price on OKX", flush=True)
+            return
         save(DATA / "okx" / f"{coin}.json", rows)
         print(coin, len(rows), "of", (end - start) // MINUTE + 1, "minutes", flush=True)
 
