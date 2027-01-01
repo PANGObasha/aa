@@ -195,7 +195,7 @@ def markets(coins):
 
 def main(addrs):
     if not addrs:
-        for d in sorted(p.parent for p in DATA.glob("0x*/funding.json"))  # fully collected wallets only:
+        for d in sorted(p.parent for p in DATA.glob("0x*/funding.json")):  # fully collected wallets only
             fills = load(d.name)
             j = journal(fills)
             if len(j) < 5:
