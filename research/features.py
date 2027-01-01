@@ -98,6 +98,22 @@ def styles(j, fills, z_long, z_short, funding_usd):
     return [k for k, v in tests.items() if v]
 
 
+def off_market(fills, markets):
+    """Share of notional filled more than 1% outside OKX's range that minute; None if nothing overlaps.
+
+    High means pre-arranged or thin-book trades nobody else could get (0x8bae, claims/015).
+    """
+    total = outside = 0.0
+    for f in fills:
+        m = markets.get(f["coin"])
+        i = (f["time"] - m.first) // MINUTE if m else -1
+        if 0 <= i < m.n:
+            total += notional(f)
+            if not m.low[i] * 0.99 <= float(f["px"]) <= m.high[i] * 1.01:
+                outside += notional(f)
+    return outside / total if total else None
+
+
 def rsi(close, n=14):
     """Wilder RSI."""
     move = np.diff(close, prepend=close[0])
@@ -133,7 +149,7 @@ class Market:
         hi, lo = (np.concatenate([np.full(1439, np.nan), f(window(x, 1440), axis=1)]) for f, x in ((np.max, high), (np.min, low)))
         c["day_range_place"] = (close - lo) / (hi - lo + 1e-12)
         self.cols = {k: np.concatenate([[np.nan], v[:-1]]) for k, v in c.items()}
-        self.n = n
+        self.n, self.high, self.low = n, high, low
 
     def index(self, t):
         i = (t - self.first) // MINUTE
@@ -197,7 +213,7 @@ def main(addrs):
             since = j[0]["open"]
             funding = sum(float(x["delta"]["usdc"]) for x in json.loads((d / "funding.json").read_text())
                           if x["time"] >= since and ":" not in x["delta"]["coin"])
-            print("   ", ", ".join(styles(j, fills, *z, funding)), f"(funding {funding:,.0f})", flush=True)
+            print("   ", ", ".join(styles(j, fills, *z, funding)), f"(funding {funding:,.0f})", "off-market:", off_market(fills, m), flush=True)
         return
     js = {a: journal(load(a)) for a in addrs}
     m = markets({t["coin"] for j in js.values() for t in j})

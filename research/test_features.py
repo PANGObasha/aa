@@ -1,6 +1,6 @@
 import numpy as np
 
-from features import Market, classify, journal, rsi, signals, styles
+from features import Market, classify, journal, off_market, rsi, signals, styles
 
 M = 60_000
 
@@ -54,4 +54,7 @@ assert "momentum/breakout" not in got
 # selling short after a rise is also mean reversion; buying after a rise is momentum
 assert "mean reversion" in styles(base, [], {}, {"ret_60m": (9, 0.9, 100)}, 0)
 assert "momentum/breakout" in styles(base, [], {"ret_60m": (9, 0.9, 100)}, {}, 0)
+at = lambda scale: {"coin": "BTC", "time": 500 * M, "px": str(px[500] * scale), "sz": "1"}
+assert off_market([at(1)], {"BTC": m}) == 0 and off_market([at(1.2)], {"BTC": m}) == 1
+assert off_market([{**at(1), "coin": "ETH"}], {"BTC": m}) is None
 print("ok")
