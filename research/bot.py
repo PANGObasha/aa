@@ -59,6 +59,8 @@ def simulate(bars, filtered=True, per_coin=2, total=3, batch=0.0, through=0.0, f
     curve, lows = np.ones(len(times)), np.ones(len(times))
     for i in range(5 * SLOPE_BARS, len(times)):
         equity = curve[i - 1]
+        # a slot freed by a sale counts from the next bar: the sale may come after this bar's low
+        busy = sum(map(len, lots.values()))
         for coin, (o, h, l, c, buy, sell, armed, weight) in plan.items():
             keep = []
             ask, bid = sell[i - 1], buy[i - 1]
@@ -72,7 +74,8 @@ def simulate(bars, filtered=True, per_coin=2, total=3, batch=0.0, through=0.0, f
             else:
                 keep = held
             if (armed[i - 1] and l[i] < bid * (1 - through) and len(held) < per_coin
-                    and sum(map(len, lots.values())) < total):
+                    and busy < total):
+                busy += 1
                 keep = keep + [(times[i], min(bid, o[i]), batch * weight * equity)]
             lots[coin] = keep
 
