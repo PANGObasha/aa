@@ -1,0 +1,5 @@
+.env
+passivbot/
+passivbot-config.json
+broker-codes.json
+position-limit.json

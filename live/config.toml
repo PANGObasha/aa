@@ -1,0 +1,112 @@
+# Every trading setting. Change a number, save, then run "2 Check" and "3 START" again.
+# proven  = reproduces his real orders exactly or very tightly     weak = only a range is known, not an exact number
+
+[size]
+first_order_usd = 0        # <<< YOUR NUMBER: the first order in dollars. The bot will not start while this is 0.
+                           # A full ladder grows to about 103 times this amount, in one coin.
+margin_mode = "cross"      # proven
+leverage = 4               # proven: 4x, or the coin's own maximum if that is lower
+coins_at_once = 1          # proven
+
+[entry]
+initial_qty_pct = 0.009668               # proven: first order as a share of the largest position
+ema_span_0 = 204.0                       # proven within 200-206 (minutes)
+ema_span_1 = 521.0                       # proven within 520-521 (minutes)
+initial_ema_dist = -0.0217               # proven within 0.0001: first buy at most 2.17% above the lowest average
+grid_double_down_factor = 1.33           # proven: each added order is 1.33 times the position
+grid_spacing_pct = 0.01492               # proven: basic distance to the next order
+grid_spacing_volatility_weight = 34.55   # proven: wider steps when the coin moves more
+grid_spacing_we_weight = 5.838           # proven: wider steps as the position grows
+volatility_ema_span_hours = 380.4        # proven
+trailing_grid_ratio = -0.09583           # proven: fixed ladder up to 90.4% of the limit, the rest waits for a bounce
+trailing_retracement_pct = 0.021         # weak: between 0.020 and 0.023, from only 3 events
+trailing_threshold_pct = 0.0             # weak: never seen to matter
+trailing_double_down_factor = 1.0        # not visible, has no effect
+trailing_retracement_we_weight = 0.0     # not visible
+trailing_retracement_volatility_weight = 0.0
+trailing_threshold_we_weight = 0.0
+trailing_threshold_volatility_weight = 0.0
+
+[exit]
+grid_markup_start = 0.01346              # proven: take profit at +1.35% on a small position ...
+grid_markup_end = 0.00463                # proven: ... falling towards +0.46% on a full one
+grid_qty_pct = 0.5752                    # proven: the largest single take-profit order, as a share of the limit
+trailing_grid_ratio = -0.3951            # proven: above 60.5% of the limit there is no fixed take profit, see the next lines
+trailing_qty_pct = 0.3753                # proven: size of the trailing close, as a share of the limit
+trailing_threshold_pct = 0.0278          # weak: between 0.026 and 0.029. Price must first rise this far above the average ...
+trailing_retracement_pct = 0.0343        # weak: between 0.032 and 0.0353. ... and then fall back this far
+
+[loss_cut]
+on = true
+threshold = 0.90                         # weak: between 0.871 and 0.917 of the limit. Cuts start only above this
+close_pct = 0.4212                       # proven: each cut sells 42% of the limit
+ema_dist = 0.021                         # cut only when price is this far ABOVE the highest average. Fits all 11 cuts we could check
+ema_span_0 = 300.0                       # weak: 190-355 (minutes)
+ema_span_1 = 360.0                       # weak: 345-380 (minutes)
+loss_allowance_pct = 0.112               # only the minimum is known (0.111). Cuts stop after losing about 14% at his size
+lookback_days = 30                       # not visible, Passivbot's normal value
+
+[orders]
+execution_delay_seconds = 2
+time_in_force = "good_till_cancelled"    # proven
+market_orders_allowed = false            # proven
+balance_hysteresis_snap_pct = 0.0        # proven: sizes follow every change of the balance
+order_match_tolerance_pct = 0.0          # proven: orders are replaced even for tiny changes
+max_n_creations_per_batch = 3            # proven
+replacement_limit_per_10_min = 0         # 0 = no limit, his older version had none
+skip_coins_with_large_minimum = true     # skips a coin whose smallest OKX order is bigger than your first order
+
+[coin_choice]
+weight_volatility = 1.0                  # proven: he always takes the coin that is moving the most ...
+volatility_ema_minutes = 119             # proven since 26 November: ... measured over the last 2 hours
+weight_volume = 0.0                      # proven
+weight_ema_readiness = 0.0               # proven within 0-0.10
+score_hysteresis_pct = 0.0               # proven: switches as soon as another coin moves more
+volume_ema_minutes = 119                 # not visible, has no effect while volume_drop_pct is 0
+volume_drop_pct = 0.0                    # not visible. 0.3 would skip the 30% least traded coins
+minimum_coin_age_days = 0                # he buys coins that are only weeks old
+candle_requests_per_minute = 60          # keeps the ranking of all coins fresh
+
+# ---------------------------------------------------------------- PAIRS
+# One group per block. on = true/false switches a whole group. Move, add or delete coins as you like.
+# He also trades XMR, TON, IP and CAKE, which OKX does not have.
+
+[pairs.main]                             # 20 or more of his trades each
+on = true
+coins = [
+  "LIT", "PUMP", "ZEC", "ZRO", "WLD", "HYPE", "NEAR", "TAO", "ENA", "ARB",
+  "ONDO", "PEPE", "PENGU", "SKY", "ETHFI", "PENDLE",
+]
+
+[pairs.few_trades]                       # fewer than 20 of his trades each
+on = true
+coins = [
+  "XLM", "UNI", "ASTER", "AAVE", "LDO", "CFX", "TIA", "BONK", "SHIB", "INJ",
+  "PYTH", "AERO", "FET", "CRV", "CC", "STX", "MORPHO", "DOT", "ATOM", "HBAR",
+  "JUP", "GRAM", "DOGE", "VIRTUAL", "BCH", "RENDER", "ICP", "SOL", "ENS", "ADA",
+  "POL", "AVAX", "TRX",
+]
+
+[pairs.new_coins]                        # he added these around 27 November: young coins, the most likely to crash
+on = true
+coins = [
+  "VVV", "PONS", "MON", "USELESS",
+]
+
+[pairs.maybe_removed]                    # not bought since spring, he may have removed them
+on = false
+coins = [
+  "OP", "WIF",
+]
+
+[pairs.yours]                            # your own coins, for example ["SUI", "LINK"]
+on = false
+coins = []
+
+# ---------------------------------------------------------------- ONE COIN DIFFERENT FROM THE REST (optional)
+# Remove the # signs to use it. size_factor 0.5 = half the normal position in that coin.
+# [coin.PONS]
+# size_factor = 0.5
+# leverage = 3
+# exit = { grid_markup_start = 0.02 }
+# entry = { grid_spacing_pct = 0.02 }

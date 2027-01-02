@@ -1,0 +1,10 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "1 Install (once)", "type": "shell", "command": "bash setup.sh", "problemMatcher": [] },
+    { "label": "2 Check keys and config (no orders)", "type": "shell", "command": "passivbot/venv/bin/python run.py check", "problemMatcher": [] },
+    { "label": "3 START live trading", "type": "shell", "command": "sudo systemctl enable cold-okx && sudo systemctl restart cold-okx && journalctl -fu cold-okx", "problemMatcher": [] },
+    { "label": "4 Watch the log", "type": "shell", "command": "journalctl -n 200 -fu cold-okx", "problemMatcher": [] },
+    { "label": "5 STOP the bot (position and orders stay on OKX)", "type": "shell", "command": "sudo systemctl disable --now cold-okx", "problemMatcher": [] }
+  ]
+}

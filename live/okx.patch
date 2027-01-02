@@ -1,0 +1,28 @@
+diff --git a/src/exchanges/okx.py b/src/exchanges/okx.py
+index 3848627..581f208 100644
+--- a/src/exchanges/okx.py
++++ b/src/exchanges/okx.py
+@@ -24,6 +24,14 @@ class OKXBot(CCXTBot):
+         self.okx_dual_side = True
+         self.okx_pm_account = False
+ 
++    def _apply_exchange_market_options(self, client, ccxt_id):
++        super()._apply_exchange_market_options(client, ccxt_id)
++        # OKX retired port 8443; Passivbot v9 makes the same change
++        for group in ("api", "test"):
++            urls = client.urls.get(group)
++            if isinstance(urls, dict) and isinstance(urls.get("ws"), str):
++                urls["ws"] = urls["ws"].replace(":8443/", ":443/")
++
+     async def _detect_account_config(self):
+         """
+         Inspect account configuration to detect portfolio margin (PM) and position mode.
+@@ -319,6 +327,8 @@ class OKXBot(CCXTBot):
+             "marginMode": margin_mode,
+         }
+         params["positionSide"] = order["position_side"]
++        if not self.broker_code:
++            del params["tag"]
+         return params
+ 
+     def _emit_exchange_config_outcome_event(
